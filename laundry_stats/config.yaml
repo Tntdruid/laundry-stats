@@ -1,5 +1,5 @@
 name: Laundry Stats
-version: "0.1.0"
+version: "0.1.1"
 slug: laundry_stats
 description: Statistik for vaskemaskine og tørretumbler ud fra et smart-stik med effektmåling
 url: https://github.com/Tntdruid/laundry-stats

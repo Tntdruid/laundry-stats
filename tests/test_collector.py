@@ -97,6 +97,38 @@ def test_skip_entity_keeps_descaling_out():
     assert ha.services == []
 
 
+def test_one_machine_failing_does_not_stop_the_other():
+    """Regression: a 502 on the washer's history skipped the dryer in the same poll."""
+    readings = demo_data.dry(T, 110, random.Random(10))
+    dryer = Machine(name="Fejl tumbler", type="dryer", power_entity="sensor.fejl_tumbler", start_watt=100,
+                    start_seconds=60, stop_watt=35, stop_minutes=2)
+    washer = Machine(name="Fejl vask", power_entity="sensor.fejl_vask")
+
+    class Flaky(FakeHA):
+        async def history(self, entity_id, start, end):
+            if entity_id == washer.power_entity:
+                raise httpx.HTTPStatusError("502 Bad Gateway", request=None, response=None)
+            return await super().history(entity_id, start, end)
+
+    c = Collector(Settings(machines=[washer, dryer], import_days=1), Flaky({dryer.power_entity: readings}))
+    db.set_meta(f"resume:{dryer.id}", str(T - 120))
+    with pytest.raises(httpx.HTTPStatusError):
+        run(c.poll(T + 4 * 3600))
+    assert len(stored(dryer)) == 1
+
+
+def test_a_single_502_is_not_reported(caplog):
+    c, _, _ = make("Stille vask", [(T, 0.0)])
+    err = httpx.HTTPStatusError("502 Bad Gateway", request=None, response=None)
+    c.failed(err)
+    c.failed(err)
+    assert c.last_error is None and "poll failed" not in caplog.text
+    c.failed(err)
+    assert c.last_error and "poll failed 3 times" in caplog.text
+    c.ok()
+    assert c.last_error is None and c.failures == 0
+
+
 def test_home_assistant_history_is_parsed():
     """The real client, against answers shaped like Home Assistant's minimal_response history."""
     def handler(request):

@@ -2,6 +2,16 @@
 
 🇬🇧 English first, 🇩🇰 dansk nedenunder i hver version.
 
+## 0.1.1
+
+🇬🇧
+- Fixed: when Home Assistant couldn't answer for one machine, the other machines were skipped in the same poll.
+- A single "502 Bad Gateway" from Home Assistant (it happens while it is busy, e.g. during a backup) is no longer logged. Only three failed polls in a row give a warning. Nothing was lost before either: the next poll reads the same history again.
+
+🇩🇰
+- Rettet: når Home Assistant ikke kunne svare for én maskine, blev de andre maskiner sprunget over i samme poll.
+- En enkelt "502 Bad Gateway" fra Home Assistant (sker, når den har travlt, fx under en backup) logges ikke længere. Først tre fejlede poll i træk giver en advarsel. Der gik heller ikke noget tabt før: næste poll læser den samme historik igen.
+
 ## 0.1.0
 
 🇬🇧

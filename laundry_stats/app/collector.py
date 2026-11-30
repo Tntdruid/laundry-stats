@@ -20,6 +20,7 @@ log = logging.getLogger("collector")
 WINDOW = 86400  # read old history a day at a time
 KNOWN = 40  # cycles the expected finish time learns from
 ACTIVE = {"on", "active", "true", "home", "open"}
+QUIET_FAILURES = 3  # polls in a row that may fail before it is logged and shown (1½ minute at 30 s)
 
 
 def duration_text(minutes: float) -> str:
@@ -44,6 +45,7 @@ class Collector:
         self.live: Dict[str, dict] = {m.id: {"running": False} for m in settings.machines}
         self.last_poll: Optional[float] = None
         self.last_error: Optional[str] = None
+        self.failures = 0
         self.importing = False
         self._sent: dict = {}
         self._last_full = 0.0
@@ -52,21 +54,38 @@ class Collector:
         while True:
             try:
                 await self.poll()
-                self.last_error = None
+                self.ok()
             except Exception as e:
-                if self.last_error != str(e):
-                    log.warning("poll failed: %s", e)
-                self.last_error = str(e)
+                self.failed(e)
             await asyncio.sleep(self.settings.poll_interval)
+
+    def ok(self) -> None:
+        if self.last_error:
+            log.info("Home Assistant answers again")
+        self.failures, self.last_error = 0, None
+
+    def failed(self, e: Exception) -> None:
+        """Home Assistant's proxy answers 502 now and then while it is busy (backups, restarts); the next poll reads
+        the same history again, so nothing is lost. Only say something when it keeps failing."""
+        self.failures += 1
+        if self.failures >= QUIET_FAILURES and self.last_error != str(e):
+            log.warning("poll failed %d times in a row: %s", self.failures, e)
+            self.last_error = str(e)
 
     async def poll(self, now: Optional[float] = None) -> int:
         now = now or time.time()
         found = 0
-        for m in self.settings.machines:
-            found += await self.poll_machine(m, now)
+        errors = []
+        for m in self.settings.machines:  # one machine failing must not hold up the others
+            try:
+                found += await self.poll_machine(m, now)
+            except Exception as e:
+                errors.append(e)
         self.last_poll = now
         if self.settings.ha_sensors:
             await self.publish()
+        if errors:
+            raise errors[0]
         return found
 
     async def poll_machine(self, m: Machine, now: float) -> int:
